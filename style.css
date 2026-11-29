@@ -122,3 +122,21 @@ button:disabled{opacity:.4;cursor:default}
 @media (max-width:820px){#toolbar{left:8px;max-width:calc(100vw - 76px)}}
 
 button.wide{width:100%;margin-top:8px;padding:9px 10px}
+
+#shareDlg{position:fixed;inset:0;background:#000a;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px}
+#shareDlg[hidden]{display:none}
+.shareName{color:var(--mut);margin:-4px 0 10px;font-size:12.5px}
+.shareRow{margin-bottom:10px}.shareRow label{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
+.shareRow .r{display:flex;gap:6px}.shareRow input{flex:1;min-width:0;font-size:12px}
+
+.shareHint{color:var(--mut);font-size:12px;margin:2px 0 10px}
+#roBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));z-index:15;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 8px 6px 14px;display:flex;gap:10px;align-items:center;font-size:12.5px;box-shadow:0 4px 18px #0008;max-width:calc(100vw - 20px)}
+#roBar[hidden]{display:none}
+body.ro [data-tool],body.ro #btnLoc,body.ro #btnUndo,body.ro #btnClearItems,body.ro #goForm,body.ro #toolHint,body.ro [data-tab="area"],body.ro [data-tab="projects"],body.ro .toolgrid,body.ro #toolbar{display:none!important}
+body.ro #projName{pointer-events:none;border-color:transparent;background:transparent}
+
+body.ro #tabs,body.ro #btnRefresh,body.ro #btnUndo{display:none!important}
+body.ro .pane:not([data-pane="tools"]){display:none!important}
+body.ro [data-pane="tools"]{display:block!important}
+body.ro [data-pane="tools"] details.card{display:none!important}
+.dangerBtn{color:#ef6a5b}

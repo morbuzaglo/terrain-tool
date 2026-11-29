@@ -1,0 +1,7 @@
+name = "terrain-share"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[kv_namespaces]]
+binding = "SHARES"
+id = "5316852c4af24e8c8edebb78ac1ade4f"

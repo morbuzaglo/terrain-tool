@@ -27,5 +27,10 @@ No open 10 m model exists for Israel: Copernicus EEA-10 is Europe only; Survey o
 - **Layers** – satellite / topo / streets / dark, 3D terrain with exaggeration and pitch, hillshade, per-layer toggles.
 - **Projects** – new/open/delete, autosave in the browser, export/import JSON file.
 
+## Sharing
+- **Point** – the ↗ on a point gives a Google Maps pin link.
+- **Project** – in the Project tab, ↗ on a project creates a **live view-only link** (`#live=<id>`). Viewers see the map and the feature list only, and follow the owner's changes (polling every 6 s). "Stop sharing" deletes it. The shared copy lives in a Cloudflare Worker + KV (`worker/`, deployed as `terrain-share`: `cd worker && npx wrangler deploy`); the app calls it at `SHARE_API` in `app.js`.
+- **KML download** – same dialog: all points, lines and areas as KML, to import into Google My Maps (mymaps.google.com, create a map, Import) and share from there. My Maps has no API, so this step is manual.
+
 ## Run locally
 `python -m http.server 8765` in this folder, open http://localhost:8765 (the page needs a web server, not `file://`).

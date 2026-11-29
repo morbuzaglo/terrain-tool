@@ -208,6 +208,7 @@ let mode = 'add';                                                   // 'add' = c
 const TN = { pick: 'Point', measure: 'Measure distance', line: 'Hill line', view: 'Line of sight', 'roi-circle': 'Focus circle', 'roi-poly': 'Focus polygon' };
 const TH = { pick: 'Tap the map to drop a point and read its coordinates and elevation.', measure: 'Tap points along the path. Double-click or Finish to end.', line: 'Tap point A, then point B. The profile shows the highest ground between them.', view: 'Tap the observer position. Green = visible from there.', 'roi-circle': 'Tap the centre of the focus circle (radius is set in the Area tab).', 'roi-poly': 'Tap the polygon corners. Double-click or Finish to close it.' };
 function setTool(t) {
+  if (RO && t) return;
   tool = tool === t ? null : t; mode = 'add'; sel = null; pending = []; renderPending(); renderPts();
   $$('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tool)); toolUI();
 }
@@ -280,6 +281,7 @@ function pickPt(lngLat, onlySel = true) {
   return best;
 }
 function startDrag(e) {
+  if (RO) return;
   if (!tool || mode !== 'edit') return;
   const f = pickPt(e.lngLat); if (!f) return;
   commit(); if (e.preventDefault) e.preventDefault(); drag = { ref: f.ref, moved: false }; map.dragPan.disable(); map.getCanvas().style.cursor = 'grabbing';
@@ -339,7 +341,7 @@ async function restore(str) {
   try { for (const it of S.items) await compute(it); if (S.roi) await roiChanged(); else $('#roiInfo').textContent = ''; renderAll(); if (S.viewshed) await runViewshed(); } finally { busy(false); }
   histUI(); autosave();
 }
-async function undo() { if (!H.length) return; await restore(H.pop()); }
+async function undo() { if (RO) return; if (!H.length) return; await restore(H.pop()); }
 
 /* ---------- my location ---------- */
 function addMyLocation() {
@@ -357,6 +359,7 @@ function addMyLocation() {
 
 /* ---------- map clicks ---------- */
 async function onMapClick(e) {
+  if (RO) return;
   const ll = [e.lngLat.lng, e.lngLat.lat];
   document.body.classList.remove('open');
   if (tool && mode === 'edit' && Date.now() - lastDrag >= 500) { const f = pickPt(e.lngLat, false); sel = f ? f.ref.split(':')[0] : null; renderPts(); return; }
@@ -424,12 +427,13 @@ function renderItems() {
     el.innerHTML = `<div class="t"><span></span><span></span></div><div class="d">${body}</div>`; el.querySelector('.t span').textContent = title;
     const bt = el.querySelector('.t span:last-child');
     const add = (txt, fn, tip) => { const b = document.createElement('button'); b.className = 'mini'; b.textContent = txt; b.title = tip; b.onclick = fn; bt.append(b); };
+    if (it.type === 'point') add('↗', () => openShare(it), 'Share this point (Google Maps link)');
     if (it.type === 'point') add('⧉', () => { navigator.clipboard?.writeText(`${it.ll[1].toFixed(6)}, ${it.ll[0].toFixed(6)}`); toast('Coordinates copied'); }, 'Copy lat, lon');
     if (it.type === 'line') add('▤', () => { activeLine = it.id; showProfile(it); }, 'Show profile');
-    if (it.type !== 'roi') add('Edit', () => editItem(it), 'Edit: select it and move its points');
-    add('✎', () => rename(it), 'Rename');
+    if (it.type !== 'roi' && !RO) add('Edit', () => editItem(it), 'Edit: select it and move its points');
+    if (!RO) add('✎', () => rename(it), 'Rename');
     add('⌖', () => fly(it), 'Zoom to');
-    add('✕', () => { commit(); if (it.type === 'roi') { S.roi = null; $('#roiInfo').textContent = ''; } else if (it.type === 'view') { S.viewshed = null; setImage('viewshed', null); } else { S.items = S.items.filter(x => x !== it); clearMarkers(it.id); if (activeLine === it.id) $('#profile').hidden = true; } renderAll(false); autosave(); }, 'Delete');
+    if (!RO) add('✕', () => { commit(); if (it.type === 'roi') { S.roi = null; $('#roiInfo').textContent = ''; } else if (it.type === 'view') { S.viewshed = null; setImage('viewshed', null); } else { S.items = S.items.filter(x => x !== it); clearMarkers(it.id); if (activeLine === it.id) $('#profile').hidden = true; } renderAll(false); autosave(); }, 'Delete');
     box.append(el);
   }
 }
@@ -634,26 +638,27 @@ const LS = 'terrainlab.projects.v1';
 const loadAll = () => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (_) { return {}; } };
 const saveAll = o => { try { localStorage.setItem(LS, JSON.stringify(o)); } catch (_) { toast('Could not save in this browser (storage blocked). Use Export file.'); } };
 let saveT = 0;
-function autosave() { clearTimeout(saveT); saveT = setTimeout(saveNow, 600); }
+function autosave() { if (RO) return; clearTimeout(saveT); saveT = setTimeout(saveNow, 600); }
 function slim() { const o = JSON.parse(JSON.stringify(S, (k, v) => (k === 'res' || k === 'itm' || k === 'elev' || k === 'flat' || k === 'surf' || k === 'up' || k === 'down' || k === 'label' && false) ? undefined : v)); if (o.viewshed) delete o.viewshed.res, delete o.viewshed.bbox; return o; }
-function saveNow() { readSettings(); const a = loadAll(); if (!PID) PID = uid(); a[PID] = { name: S.name, updated: Date.now(), data: slim() }; saveAll(a); try { localStorage.setItem(LS + '.cur', PID); } catch (_) { } renderProjects(); }
+function saveNow() { if (RO) return; readSettings(); const a = loadAll(); if (!PID) PID = uid(); a[PID] = { name: S.name, updated: Date.now(), data: slim() }; saveAll(a); try { localStorage.setItem(LS + '.cur', PID); } catch (_) { } renderProjects(); pushShareSoon(); }
 function renderProjects() {
   const a = loadAll(), box = $('#projList'); box.innerHTML = '';
   Object.entries(a).sort((x, y) => y[1].updated - x[1].updated).forEach(([id, p]) => {
     const el = document.createElement('div'); el.className = 'item' + (id === PID ? '' : ' m'); el.innerHTML = `<div class="t"><span>${p.name.replace(/</g, '&lt;')}</span><span></span></div><div class="d">${new Date(p.updated).toLocaleString()} · ${p.data.items.length} items${id === PID ? ' · open' : ''}</div>`;
     const bt = el.querySelector('.t span:last-child');
     const add = (t, fn) => { const b = document.createElement('button'); b.className = 'mini'; b.textContent = t; b.onclick = fn; bt.append(b); };
+    add('↗', () => openShareProject(id));
     if (id !== PID) add('open', () => openProject(id));
     add('✕', () => { if (!confirm(`Delete project "${p.name}"?`)) return; const x = loadAll(); delete x[id]; saveAll(x); if (id === PID) { PID = null; } renderProjects(); });
     box.append(el);
   });
 }
-async function openProject(id, data) {
+async function openProject(id, data, keep) {
   const a = loadAll(); const d = data || (a[id] && a[id].data); if (!d) return;
   for (const k of [...markers.keys()]) clearMarkers(k); H.length = 0; histUI(); if (tool) setTool(tool); clearAnalysis(); setImage('viewshed', null); $('#profile').hidden = true;
   S = Object.assign(DEF(), d); S.set = Object.assign(DEF().set, d.set || {}); PID = id || null; if (!id) PID = null;
   writeSettings(); applySettings(); $('#projName').value = S.name;
-  map.jumpTo({ center: S.view.center, zoom: S.view.zoom, pitch: S.view.pitch, bearing: S.view.bearing });
+  if (!keep) map.jumpTo({ center: S.view.center, zoom: S.view.zoom, pitch: S.view.pitch, bearing: S.view.bearing });
   busy(true); await tick();
   try { for (const it of S.items) await compute(it); if (S.roi) await roiChanged(); renderAll(); if (S.viewshed) await runViewshed(); } finally { busy(false); }
   if (!PID) saveNow(); else { try { localStorage.setItem(LS + '.cur', PID); } catch (_) { } renderProjects(); }
@@ -698,8 +703,134 @@ function bind() {
 }
 function zoomRoi() { if (!S.roi) return; const b = roiBBox(); map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 60 }); }
 
+
+/* ---------- sharing ---------- */
+let RO = false;                                   // view-only mode (opened from a shared link)
+const b64u = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = t => { const s = atob(t.replace(/-/g, '+').replace(/_/g, '/')); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+async function pipeBytes(u8, stream) { const r = new Response(new Blob([u8]).stream().pipeThrough(stream)); return new Uint8Array(await r.arrayBuffer()); }
+async function packProject(data) {
+  const raw = new TextEncoder().encode(JSON.stringify(data));
+  if (typeof CompressionStream === 'undefined') return 'r' + b64u(raw);
+  return 'z' + b64u(await pipeBytes(raw, new CompressionStream('deflate-raw')));
+}
+async function unpackProject(t) {
+  const k = t[0], u = unb64u(t.slice(1));
+  const raw = k === 'z' ? await pipeBytes(u, new DecompressionStream('deflate-raw')) : u;
+  return JSON.parse(new TextDecoder().decode(raw));
+}
+const xml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function projectKML(d) {
+  const nm = it => it.name || (it.type === 'point' ? it.label : it.type === 'line' ? 'Hill line' : 'Distance');
+  const co = p => `${(+p[0]).toFixed(6)},${(+p[1]).toFixed(6)},0`;
+  const pm = (name, geom) => `<Placemark><name>${xml(name)}</name>${geom}</Placemark>`;
+  const out = [];
+  for (const it of d.items || []) {
+    if (it.type === 'point') out.push(pm(nm(it), `<Point><coordinates>${co(it.ll)}</coordinates></Point>`));
+    else if (it.type === 'measure') out.push(pm(nm(it), `<LineString><tessellate>1</tessellate><coordinates>${it.pts.map(co).join(' ')}</coordinates></LineString>`));
+    else if (it.type === 'line') out.push(pm(nm(it), `<LineString><tessellate>1</tessellate><coordinates>${co(it.a)} ${co(it.b)}</coordinates></LineString>`));
+  }
+  if (d.viewshed && d.viewshed.ll) out.push(pm(d.viewshed.name || 'Line of sight observer', `<Point><coordinates>${co(d.viewshed.ll)}</coordinates></Point>`));
+  if (d.roi) { const ring = d.roi.type === 'circle' ? circlePoly(d.roi.c, d.roi.r) : [...d.roi.pts, d.roi.pts[0]]; out.push(pm(d.roi.name || 'Focus area', `<Polygon><outerBoundaryIs><LinearRing><coordinates>${ring.map(co).join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon>`)); }
+  return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xml(d.name || 'Terrain Lab')}</name>${out.join('')}</Document></kml>`;
+}
+function shareRow(label, url, opts = {}) {
+  const d = document.createElement('div'); d.className = 'shareRow';
+  d.innerHTML = '<label></label><div class="r"><input readonly><button>Copy</button><a class="btn" target="_blank" rel="noopener">Open</a></div>';
+  d.querySelector('label').textContent = label; const inp = d.querySelector('input'); inp.value = url; inp.onfocus = () => inp.select();
+  d.querySelector('button').onclick = () => { (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast('Link copied'), () => { inp.select(); document.execCommand('copy'); toast('Link copied'); }); };
+  d.querySelector('a').href = url; if (opts.note) { const n = document.createElement('div'); n.className = 'shareHint'; n.textContent = opts.note; d.append(n); }
+  return d;
+}
+function shareShell(title, sub, nativeUrl, nativeTitle) {
+  $('#shareTitle').textContent = title; $('#shareName').textContent = sub; $('#shareRows').innerHTML = '';
+  const nb = $('#shareNative'); nb.hidden = !(navigator.share && nativeUrl);
+  nb.onclick = () => navigator.share({ title: nativeTitle, url: nativeUrl }).catch(() => { });
+  $('#shareClose').onclick = () => { $('#shareDlg').hidden = true; };
+  $('#shareDlg').hidden = false; return $('#shareRows');
+}
+function openShare(it) {                       // one point -> Google Maps pin
+  const lat = it.ll[1].toFixed(6), lon = it.ll[0].toFixed(6);
+  const url = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+  shareShell('Share point', `${dn(it)} · ${it.ll[1].toFixed(5)}, ${it.ll[0].toFixed(5)}`, url, dn(it)).append(shareRow('Google Maps link (opens the pin)', url));
+}
+const SHARE_API = /\.github\.io$/i.test(location.hostname) ? 'https://terrain-share.mordechaybuzaglo.workers.dev' : '';
+const SHK = LS + '.shares';
+const getShares = () => { try { return JSON.parse(localStorage.getItem(SHK)) || {}; } catch (_) { return {}; } };
+const setShares = o => { try { localStorage.setItem(SHK, JSON.stringify(o)); } catch (_) { } };
+async function api(method, path, body, token) {
+  const r = await fetch(SHARE_API + path, { method, headers: Object.assign({}, body ? { 'Content-Type': 'application/json' } : {}, token ? { 'X-Token': token } : {}), body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || r.status); e.status = r.status; throw e; } return j;
+}
+let pushT = 0;
+function pushShareSoon() {                       // the owner's edits flow to the shared copy
+  if (RO || !PID || !getShares()[PID]) return;
+  clearTimeout(pushT); pushT = setTimeout(async () => {
+    const all = getShares(), sh = all[PID]; if (!sh) return;
+    try { await api('PUT', '/api/share/' + sh.id, { data: slim() }, sh.token); }
+    catch (e) { if (e.status === 404 || e.status === 403) { delete all[PID]; setShares(all); } }
+  }, 2500);
+}
+function downloadKML(data) {
+  const blob = new Blob([projectKML(data)], { type: 'application/vnd.google-earth.kml+xml' }); const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = (data.name || 'terrain-lab').replace(/[^\w\u0590-\u05ff -]+/g, '_') + '.kml'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function openShareProject(id) {
+  if (!PID) saveNow(); const pid = id || PID; readSettings();
+  const data = () => pid === PID ? slim() : (loadAll()[pid] || {}).data;
+  const d0 = data(); if (!d0) return;
+  const box = shareShell('Share project', `${d0.name || 'Project'} · ${(d0.items || []).length} items`, null, '');
+  const nb = $('#shareNative');
+  const render = () => {
+    box.innerHTML = ''; const sh = getShares()[pid];
+    if (!sh) {
+      const d = document.createElement('div'); d.className = 'shareRow';
+      d.innerHTML = '<label>Live view-only link</label><div class="shareHint">Anyone with the link sees this map as you work on it: points, lines and areas appear for them automatically. They cannot edit anything. You can stop sharing at any time.</div><div class="r"><button class="primary" style="flex:1">Create live link</button></div>';
+      d.querySelector('button').onclick = async ev => {
+        ev.target.disabled = true; ev.target.textContent = 'Creating…';
+        try { const r = await api('POST', '/api/share', { data: pid === PID ? (readSettings(), slim()) : data() }); const all = getShares(); all[pid] = { id: r.id, token: r.token }; setShares(all); render(); }
+        catch (e) { ev.target.disabled = false; ev.target.textContent = 'Create live link'; toast('Could not create the link (' + e.message + ').'); }
+      };
+      box.append(d); nb.hidden = true;
+    } else {
+      const link = location.origin + location.pathname + '#live=' + sh.id;
+      box.append(shareRow('Live view-only link – send this to people', link, { note: 'Updates for them by itself, a few seconds after you change something. Keep working as usual.' }));
+      nb.hidden = !navigator.share; nb.onclick = () => navigator.share({ title: d0.name || 'Terrain Lab', url: link }).catch(() => { });
+      const st = document.createElement('div'); st.className = 'shareRow';
+      st.innerHTML = '<button class="dangerBtn">Stop sharing (the link stops working)</button>';
+      st.querySelector('button').onclick = async () => { if (!confirm('Stop sharing? The link will stop working for everyone.')) return; try { await api('DELETE', '/api/share/' + sh.id, null, sh.token); } catch (e) { if (e.status !== 404) return toast('Could not stop sharing (' + e.message + ').'); } const all = getShares(); delete all[pid]; setShares(all); render(); };
+      box.append(st);
+    }
+    const kml = document.createElement('div'); kml.className = 'shareRow';
+    kml.innerHTML = '<label>Google My Maps – your points, lines and areas as a real Google map</label><div class="r"><button class="primary" style="flex:1">Download KML file</button></div><div class="shareHint">1. Open mymaps.google.com and press "Create a new map".<br>2. Press "Import" and choose the KML file you just downloaded.<br>3. Press "Share" and turn on link sharing. Google gives you a link.<br>This copy does not update by itself; download a new file after big changes.</div>';
+    kml.querySelector('button').onclick = () => { readSettings(); downloadKML(pid === PID ? slim() : data()); };
+    box.append(kml);
+  };
+  render();
+}
+let pollT = 0;
+async function openSharedLink() {                // #live=<id>  -> read-only, follows the owner's changes
+  const m = /^#live=([a-z0-9]{16})$/.exec(location.hash); if (!m) return;
+  const id = m[1]; let r;
+  try { r = await api('GET', '/api/share/' + id); } catch (e) { toast(e.status === 404 ? 'This shared map is no longer available.' : 'Could not load the shared map.'); return; }
+  setRO(true); await openProject(null, r.data); $('#projName').value = S.name; let ts = r.ts;
+  clearInterval(pollT);
+  pollT = setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const u = await api('GET', '/api/share/' + id + '?since=' + ts); if (u.unchanged) return; ts = u.ts;
+      const d = u.data; d.set = Object.assign({}, S.set); d.view = { center: map.getCenter().toArray(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
+      await openProject(null, d, true); $('#projName').value = S.name;
+    } catch (e) { if (e.status === 404) { clearInterval(pollT); toast('The owner stopped sharing this map.', 8000); } }
+  }, 6000);
+}
+function setRO(on) {
+  RO = on; document.body.classList.toggle('ro', on); $('#roBar').hidden = !on; $('#projName').readOnly = on;
+  if (on) { if (tool) setTool(tool); $$('.pane').forEach(p => p.classList.toggle('on', p.dataset.pane === 'tools')); }
+}
+
 /* ---------- start ---------- */
-const APP_VERSION = '9';
+const APP_VERSION = '10';
 (async function () {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) { }
   let cur = null; try { cur = localStorage.getItem(LS + '.cur'); } catch (_) { }
@@ -709,7 +840,7 @@ const APP_VERSION = '9';
   if (!AVAIL[S.set.model]) S.set.model = AVAIL.dtm ? 'dtm' : 'dsm';
   writeSettings(); $('#projName').value = S.name; bind(); initMap();
   renderProjects();
-  map.on('load', async () => { busy(true); await tick(); try { for (const it of S.items) await compute(it); if (S.roi) await roiChanged(); renderAll(); if (S.viewshed) await runViewshed(); } finally { busy(false); } });
+  map.on('load', async () => { busy(true); await tick(); try { for (const it of S.items) await compute(it); if (S.roi) await roiChanged(); renderAll(); if (S.viewshed) await runViewshed(); } finally { busy(false); } await openSharedLink(); });
   window.__app = { version: APP_VERSION, S: () => S, undo, setTool, setMode, exportPdf, H,  DEM, lineProfile, parseCoord, hav, runViewshed };
 })();
 
